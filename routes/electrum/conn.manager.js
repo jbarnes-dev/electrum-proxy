@@ -18,13 +18,13 @@ const log = (data) => {
 
 const getProtocolVersion = async (_ecl) => {
   let protocolVersion;
-  
+
   const serverData = await _ecl.serverVersion('ElectrumProxy');
 
   if (serverData &&
       JSON.stringify(serverData).indexOf('server.version already sent') > -1) {
     log('server version already sent');
-    resolve('sent');
+    return 'sent';
   }
 
   let serverVersion = 0;
@@ -37,15 +37,17 @@ const getProtocolVersion = async (_ecl) => {
   ) {
     serverVersion = Number(serverData[1]);
 
-    if (serverVersion) {            
+    if (serverVersion) {
       protocolVersion = Number(serverData[1]);
       _ecl.setProtocolVersion(protocolVersion);
     }
   }
 
-  if (serverData.hasOwnProperty('code') &&
+  if (serverData &&
+      typeof serverData === 'object' &&
+      serverData.hasOwnProperty('code') &&
       serverData.code === '-777') {
-    resolve(serverData);
+    return serverData;
   }
 
   log(`ecl ${`${_ecl.host}:${_ecl.port}:${_ecl.proto}`} protocol version: ${protocolVersion}`);
@@ -66,7 +68,7 @@ const getServer = async(serverData) => {
     log(`ecl req protocol ${server}`);
     const eclProtocolVersion = await getProtocolVersion(ecl);
     if (eclProtocolVersion.hasOwnProperty('code')) return eclProtocolVersion;
-    
+
     if (!electrumServers[server]) {
       electrumServers[server] = {};
     }
@@ -128,7 +130,7 @@ module.exports = (api) => {
 
         const pingSecPassed = checkTimestamp(electrumServers[server].lastPing);
         log(`ping sec passed ${pingSecPassed}`);
-        
+
         if (pingSecPassed > PING_TIME) {
           log(`ecl ${server} ping limit passed, send ping`);
 
@@ -141,12 +143,16 @@ module.exports = (api) => {
               log(`ecl ${server} ping fail, remove server`);
               delete electrumServers[server];
             }
+          })
+          .catch((error) => {
+            console.error(`ecl ${server} ping error`, error);
+            delete electrumServers[server];
           });
         }
 
         const reqSecPassed = checkTimestamp(electrumServers[server].lastReq);
         log(`req sec passed ${reqSecPassed}`);
-        
+
         if (reqSecPassed > MAX_IDLE_TIME) {
           log(`ecl ${server} req limit passed, disconnect server`);
           electrumServers[server].server.close();
